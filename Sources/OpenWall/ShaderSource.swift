@@ -247,6 +247,148 @@ fragment float4 ow_silk(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]
     col += grain(in.uv, u.resolution, u.time);
     return float4(col, 1.0);
 }
+// ---------- Rain on glass ----------
+
+fragment float4 ow_rain(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    float2 uv = in.uv;
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = float2(uv.x * aspect, uv.y);
+    float t = u.time;
+
+    // Droplets sliding down the glass bend the light behind them.
+    float2 offset = float2(0.0);
+    float wet = 0.0;
+    for (int layer = 0; layer < 2; layer++) {
+        float fl = float(layer);
+        float scale = layer == 0 ? 14.0 : 24.0;
+        float2 g = p * float2(scale, scale * 0.5);
+        float column = floor(g.x);
+        float speed = 0.05 + 0.12 * hash21(float2(column, fl));
+        g.y += t * speed + hash21(float2(column, 7.0 + fl)) * 10.0;
+        float2 cell = fract(g) - 0.5;
+        float row = floor(g.y);
+        float present = step(0.55, hash21(float2(column, row + fl * 31.0)));
+        float dist = length(float2(cell.x, cell.y * 2.0));
+        float drop = (1.0 - smoothstep(0.16, 0.2, dist)) * present;
+        offset += cell * drop * 0.06;
+        wet += drop;
+    }
+
+    // Blurry city lights.
+    float2 bp = uv + offset;
+    float3 col = mix(float3(0.02, 0.03, 0.07), float3(0.08, 0.06, 0.13), bp.y);
+    for (int i = 0; i < 24; i++) {
+        float fi = float(i);
+        float2 c = float2(hash21(float2(fi, 1.3)), hash21(float2(fi, 8.1)) * 0.75);
+        c.x += 0.02 * sin(t * 0.08 + fi);
+        float r = 0.03 + 0.06 * hash21(float2(fi, 4.4));
+        float2 d = (bp - c) * float2(aspect, 1.0);
+        float bokeh = 1.0 - smoothstep(r * 0.8, r, length(d));
+        float3 tint = 0.5 + 0.5 * cos(6.2831 * (hash21(float2(fi, 2.2)) + float3(0.0, 0.33, 0.67)));
+        col += tint * bokeh * 0.16 * (0.7 + 0.3 * sin(t * 0.4 + fi * 3.0));
+    }
+    col = col * (1.0 + wet * 0.35) + wet * 0.02;
+    col += grain(uv, u.resolution, u.time);
+    return float4(col, 1.0);
+}
+
+// ---------- Fireflies ----------
+
+fragment float4 ow_fireflies(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    float2 uv = in.uv;
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float t = u.time * 0.2;
+    float3 col = mix(float3(0.01, 0.03, 0.02), float3(0.02, 0.06, 0.09), uv.y);
+    for (int i = 0; i < 40; i++) {
+        float fi = float(i);
+        float2 base = float2(hash21(float2(fi, 3.1)), hash21(float2(fi, 5.7)) * 0.8);
+        float2 pos = base + 0.06 * float2(sin(t * (1.0 + base.x) + fi), cos(t * (0.8 + base.y) + fi * 1.7));
+        float2 d = (uv - pos) * float2(aspect, 1.0);
+        float r2 = dot(d, d);
+        float glow = exp(-r2 * 6000.0) + 0.0004 / (r2 + 0.002);
+        float blink = 0.5 + 0.5 * sin(u.time * (0.8 + base.x * 1.5) + fi * 4.0);
+        col += float3(0.85, 0.95, 0.35) * glow * blink * blink * 0.5;
+    }
+    float x = uv.x * aspect;
+    float hill = 0.22 + 0.06 * sin(x * 2.5 + 1.0) + 0.025 * sin(x * 7.0 + 2.0);
+    float ground = 1.0 - smoothstep(hill - 0.002, hill + 0.002, uv.y);
+    col = mix(col, float3(0.004, 0.01, 0.008), ground);
+    col += grain(uv, u.resolution, u.time);
+    return float4(col, 1.0);
+}
+
+// ---------- Caustics ----------
+
+fragment float4 ow_caustics(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    float2 p = centered(in.uv, u.resolution) * 4.0;
+    float t = u.time * 0.15;
+    float2 w = p + float2(fbm(p + t), fbm(p - t + 3.1)) * 1.5;
+    float n1 = abs(sin(w.x * 3.0 + t * 2.0) + sin(w.y * 3.0 - t * 1.7));
+    float n2 = abs(sin((w.x + w.y) * 2.3 - t * 1.3) + sin((w.x - w.y) * 2.7 + t));
+    float caustic = pow(clamp(1.0 - min(n1, n2) * 0.6, 0.0, 1.0), 6.0);
+    float3 col = mix(float3(0.0, 0.08, 0.18), float3(0.0, 0.33, 0.48), in.uv.y);
+    col += float3(0.6, 0.9, 1.0) * caustic * 0.55;
+    float shaft = fbm(float2(p.x * 0.8 + p.y * 0.3, t));
+    col += float3(0.2, 0.35, 0.4) * shaft * shaft * shaft * in.uv.y;
+    col += grain(in.uv, u.resolution, u.time);
+    return float4(col, 1.0);
+}
+
+// ---------- Warp (starfield) ----------
+
+fragment float4 ow_warp(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    float2 p = centered(in.uv, u.resolution);
+    float t = u.time * 0.06;
+    float3 col = float3(0.0, 0.0, 0.02) + float3(0.06, 0.02, 0.09) * fbm(p * 2.0 + t);
+    for (int layer = 0; layer < 4; layer++) {
+        float fl = float(layer);
+        float depth = fract(fl * 0.25 + t);
+        float scale = mix(24.0, 1.5, depth);
+        float fade = smoothstep(0.0, 0.3, depth) * (1.0 - smoothstep(0.85, 1.0, depth));
+        float2 g = p * scale + fl * 17.0;
+        float2 id = floor(g);
+        float2 f = fract(g) - 0.5;
+        float h = hash21(id + fl * 3.7);
+        float2 jitter = float2(hash21(id + 1.3), hash21(id + 5.9)) - 0.5;
+        float d = length(f - jitter * 0.6);
+        float size = 0.03 + 0.05 * h;
+        float star = (1.0 - smoothstep(0.0, size, d)) * step(0.5, h);
+        float3 tint = mix(float3(0.7, 0.8, 1.0), float3(1.0, 0.85, 0.7), h);
+        col += tint * star * fade * 1.4;
+    }
+    col += grain(in.uv, u.resolution, u.time);
+    return float4(col, 1.0);
+}
+
+// ---------- Topography ----------
+
+fragment float4 ow_topography(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    float2 p = centered(in.uv, u.resolution) * 3.0;
+    float t = u.time * 0.03;
+    float h = fbm(p + float2(t, -t * 0.7)) + 0.5 * fbm(p * 2.0 - t);
+    float levels = h * 14.0;
+    float d = abs(fract(levels + 0.5) - 0.5);
+    float line = 1.0 - smoothstep(0.0, max(fwidth(levels), 1e-4) * 1.2, d);
+    float3 col = mix(float3(0.06, 0.07, 0.09), float3(0.10, 0.12, 0.16), h);
+    col += float3(0.35, 0.75, 0.65) * line * 0.55;
+    col += grain(in.uv, u.resolution, u.time);
+    return float4(col, 1.0);
+}
+
+// ---------- Clouds ----------
+
+fragment float4 ow_clouds(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    float2 uv = in.uv;
+    float2 p = centered(uv, u.resolution);
+    float t = u.time * 0.02;
+    float3 sky = mix(float3(0.98, 0.70, 0.55), float3(0.32, 0.52, 0.85), smoothstep(0.0, 1.0, uv.y));
+    float c = fbm(float2(p.x * 2.0 + t * 3.0, p.y * 4.0) + fbm(p * 3.0 + t));
+    c = smoothstep(0.45, 0.8, c);
+    float3 cloud = mix(float3(1.0, 0.92, 0.88), float3(0.95, 0.62, 0.58), 1.0 - uv.y);
+    float3 col = mix(sky, cloud, c * 0.85);
+    col += grain(uv, u.resolution, u.time);
+    return float4(col, 1.0);
+}
 // END METAL
 """
 }

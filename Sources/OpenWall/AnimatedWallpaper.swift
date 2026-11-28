@@ -19,6 +19,12 @@ struct AnimatedWallpaper: Identifiable, Hashable {
         AnimatedWallpaper(id: "lava", name: "Lava"),
         AnimatedWallpaper(id: "silk", name: "Silk"),
         AnimatedWallpaper(id: "plasma", name: "Plasma"),
+        AnimatedWallpaper(id: "rain", name: "Rain"),
+        AnimatedWallpaper(id: "fireflies", name: "Fireflies"),
+        AnimatedWallpaper(id: "caustics", name: "Caustics"),
+        AnimatedWallpaper(id: "warp", name: "Warp"),
+        AnimatedWallpaper(id: "topography", name: "Topography"),
+        AnimatedWallpaper(id: "clouds", name: "Clouds"),
     ]
 
     static func named(_ id: String) -> AnimatedWallpaper? {

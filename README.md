@@ -7,7 +7,7 @@ OpenWall vive en la barra de menús y pone fondos animados en tu escritorio, por
 
 ## Funciones
 
-- **Galería de fondos animados incluidos**: Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk y Plasma. Se generan en tiempo real con Metal en la GPU, así que no ocupan espacio ni necesitan internet
+- **Galería de fondos animados incluidos**: Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk, Plasma, Rain, Fireflies, Caustics, Warp, Topography y Clouds. Se generan en tiempo real con Metal en la GPU, así que no ocupan espacio ni necesitan internet
 - **Explorar**: catálogo de la comunidad con fondos de video para descargar con un clic (ver [Catalog](Catalog/README.md))
 - Previsualizaciones animadas en el menú
 - Videos propios (`.mp4`, `.mov`, H.264 y HEVC) como fondo, en bucle sin cortes (`AVPlayerLooper`)
@@ -78,7 +78,7 @@ OpenWall es un proyecto independiente escrito desde cero. No está afiliado a ni
 
 OpenWall is a menu bar app that puts animated wallpapers on your desktop, below the desktop icons, on every display and Space.
 
-**Features:** a built-in gallery of GPU-rendered animated wallpapers (Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk, Plasma), a community catalog of downloadable video wallpapers, seamless looping of your own H.264/HEVC videos, hardware decoding on Apple Silicon, per-display wallpapers, automatic pause on battery, sleep or when an app covers the screen, shuffle mode, mute/fill/speed options, launch at login. No accounts, no servers, no telemetry.
+**Features:** a built-in gallery of GPU-rendered animated wallpapers (Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk, Plasma, Rain, Fireflies, Caustics, Warp, Topography, Clouds), a community catalog of downloadable video wallpapers, seamless looping of your own H.264/HEVC videos, hardware decoding on Apple Silicon, per-display wallpapers, automatic pause on battery, sleep or when an app covers the screen, shuffle mode, mute/fill/speed options, launch at login. No accounts, no servers, no telemetry.
 
 **Requirements:** macOS 14+ on Apple Silicon.
 
