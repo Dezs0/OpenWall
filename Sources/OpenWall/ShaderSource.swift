@@ -20,6 +20,8 @@ struct VOut {
 struct Uniforms {
     float time;
     float2 resolution;
+    float2 mouse;       // cursor in uv space (0...1), eased
+    float4 colors[5];   // music palette (rgb), eased
 };
 
 vertex VOut ow_vertex(uint vid [[vertex_id]]) {
@@ -118,6 +120,7 @@ fragment float4 ow_blobs(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]
         float fi = float(i);
         float2 c = float2(0.65 * sin(t * (0.7 + 0.13 * fi) + fi * 2.1),
                           0.38 * cos(t * (0.5 + 0.11 * fi) + fi * 1.3));
+        c += (centered(u.mouse, u.resolution) - c) * (0.06 + 0.04 * fi);
         float d = length(p - c);
         float w = 1.0 / (0.015 + d * d * d);
         col += palette[i] * w;
@@ -244,6 +247,29 @@ fragment float4 ow_silk(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]
     f = 0.5 + 0.5 * sin(p.x * 1.5 + p.y * 1.2);
     float3 col = mix(float3(0.06, 0.07, 0.10), float3(0.55, 0.60, 0.72), f * f);
     col += float3(0.95, 0.95, 1.0) * pow(f, 18.0) * 0.5;
+    col += grain(in.uv, u.resolution, u.time);
+    return float4(col, 1.0);
+}
+// ---------- Music (album artwork colours, follows the cursor) ----------
+
+fragment float4 ow_music(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    float2 p = centered(in.uv, u.resolution);
+    float2 m = centered(u.mouse, u.resolution);
+    float t = u.time * 0.18;
+    float3 col = float3(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 5; i++) {
+        float fi = float(i);
+        float2 c = float2(0.62 * sin(t * (0.6 + 0.17 * fi) + fi * 2.4),
+                          0.36 * cos(t * (0.45 + 0.13 * fi) + fi * 1.1));
+        c += (m - c) * (0.08 + 0.05 * fi);
+        float d = length(p - c);
+        float w = 1.0 / (0.02 + d * d * d);
+        col += u.colors[i].rgb * w;
+        total += w;
+    }
+    col /= total;
+    col *= 1.0 - 0.22 * dot(p, p);
     col += grain(in.uv, u.resolution, u.time);
     return float4(col, 1.0);
 }

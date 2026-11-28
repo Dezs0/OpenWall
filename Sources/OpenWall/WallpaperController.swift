@@ -29,6 +29,10 @@ final class WallpaperController: ObservableObject {
     @Published private(set) var isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Published private(set) var isHot = false
     @Published var launchAtLoginError: String?
+    /// The track Music Sync is following, if any.
+    @Published private(set) var nowPlaying: NowPlaying?
+    /// True while Music Sync has replaced the wallpaper with the album-colour gradient.
+    @Published private(set) var musicActive = false
 
     // MARK: Settings
 
@@ -46,6 +50,8 @@ final class WallpaperController: ObservableObject {
     @Published var pauseInLowPowerMode: Bool { didSet { save(); applyPlaybackState() } }
     @Published var pauseWhenHot: Bool { didSet { save(); applyPlaybackState() } }
     @Published var librarySort: LibrarySort { didSet { save() } }
+    @Published var musicSyncEnabled: Bool { didSet { save(); updateMusicSync() } }
+    @Published var reactsToCursor: Bool { didSet { save(); ShaderInputs.reactsToCursor = reactsToCursor } }
 
     private var windows: [String: WallpaperWindow] = [:]
     private var powerMonitor: PowerMonitor?
@@ -54,6 +60,8 @@ final class WallpaperController: ObservableObject {
     private var shuffleTimer: Timer?
     private let defaults = UserDefaults.standard
     private var folderWatcher: FolderWatcher?
+    private let musicMonitor = MusicMonitor()
+    private var musicRestoreTask: Task<Void, Never>?
 
     private enum Key {
         static let library = "library"
@@ -73,6 +81,8 @@ final class WallpaperController: ObservableObject {
         static let pauseInLowPowerMode = "pauseInLowPowerMode"
         static let pauseWhenHot = "pauseWhenHot"
         static let librarySort = "librarySort"
+        static let musicSyncEnabled = "musicSyncEnabled"
+        static let reactsToCursor = "reactsToCursor"
     }
 
     private init() {
@@ -92,6 +102,8 @@ final class WallpaperController: ObservableObject {
             Key.pauseInLowPowerMode: true,
             Key.pauseWhenHot: true,
             Key.librarySort: LibrarySort.dateAdded.rawValue,
+            Key.musicSyncEnabled: false,
+            Key.reactsToCursor: true,
         ])
         pauseOnBattery = defaults.bool(forKey: Key.pauseOnBattery)
         pauseWhenCovered = defaults.bool(forKey: Key.pauseWhenCovered)
@@ -107,6 +119,9 @@ final class WallpaperController: ObservableObject {
         pauseInLowPowerMode = defaults.bool(forKey: Key.pauseInLowPowerMode)
         pauseWhenHot = defaults.bool(forKey: Key.pauseWhenHot)
         librarySort = LibrarySort(rawValue: defaults.string(forKey: Key.librarySort) ?? "") ?? .dateAdded
+        musicSyncEnabled = defaults.bool(forKey: Key.musicSyncEnabled)
+        reactsToCursor = defaults.bool(forKey: Key.reactsToCursor)
+        ShaderInputs.reactsToCursor = reactsToCursor
 
         if let snapshot = LibraryStore.load() {
             videos = snapshot.videos.filter(\.exists)
@@ -210,6 +225,14 @@ final class WallpaperController: ObservableObject {
             }
         }
 
+        musicMonitor.onNowPlayingChange = { [weak self] track in
+            self?.nowPlayingChanged(track)
+        }
+        musicMonitor.onPaletteChange = { palette in
+            ShaderInputs.palette = palette
+        }
+        updateMusicSync()
+
         scheduleShuffle()
         videos.forEach(prepare)
     }
@@ -221,8 +244,48 @@ final class WallpaperController: ObservableObject {
         observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         observers.forEach { DistributedNotificationCenter.default().removeObserver($0) }
         observers.removeAll()
+        musicMonitor.stop()
         windows.values.forEach { $0.tearDown() }
         windows.removeAll()
+    }
+
+    // MARK: Music Sync
+
+    private func updateMusicSync() {
+        if musicSyncEnabled {
+            musicMonitor.start()
+        } else {
+            musicMonitor.stop()
+            nowPlaying = nil
+            setMusicActive(false)
+        }
+    }
+
+    private func nowPlayingChanged(_ track: NowPlaying?) {
+        nowPlaying = track
+        musicRestoreTask?.cancel()
+        if let track, track.isPlaying {
+            setMusicActive(true)
+        } else {
+            // Wait a moment so skipping tracks or a short pause doesn't flicker the wallpaper.
+            musicRestoreTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                guard !Task.isCancelled else { return }
+                self?.setMusicActive(false)
+            }
+        }
+    }
+
+    private func setMusicActive(_ active: Bool) {
+        guard active != musicActive else { return }
+        musicActive = active
+        applyAll()
+    }
+
+    /// What a display actually shows right now (Music Sync can override the user's choice).
+    private func effectiveSource(for displayID: String) -> WallpaperSource? {
+        if musicActive { return .animated(AnimatedWallpaper.music.id) }
+        return assignments[displayID]
     }
 
     // MARK: Library
@@ -401,6 +464,9 @@ final class WallpaperController: ObservableObject {
         if pausedForBattery && pauseOnBattery { return L10n.t("Paused on battery") }
         if isLowPowerMode && pauseInLowPowerMode { return L10n.t("Paused: Low Power Mode") }
         if isHot && pauseWhenHot { return L10n.t("Paused: Mac is hot") }
+        if musicActive, let nowPlaying {
+            return "♪ " + [nowPlaying.title, nowPlaying.artist].filter { !$0.isEmpty }.joined(separator: " — ")
+        }
         if assignments.isEmpty { return L10n.t("No wallpaper set") }
         let names = Set(assignments.values.map(\.displayName)).sorted()
         return L10n.f("Playing %@", names.joined(separator: ", "))
@@ -432,7 +498,7 @@ final class WallpaperController: ObservableObject {
         let options = self.options
         for display in displays {
             guard let window = windows[display.id] else { continue }
-            if let source = assignments[display.id] {
+            if let source = effectiveSource(for: display.id) {
                 window.show(source, options: options)
             } else if window.source != nil {
                 window.clear()
@@ -512,5 +578,7 @@ final class WallpaperController: ObservableObject {
         defaults.set(pauseInLowPowerMode, forKey: Key.pauseInLowPowerMode)
         defaults.set(pauseWhenHot, forKey: Key.pauseWhenHot)
         defaults.set(librarySort.rawValue, forKey: Key.librarySort)
+        defaults.set(musicSyncEnabled, forKey: Key.musicSyncEnabled)
+        defaults.set(reactsToCursor, forKey: Key.reactsToCursor)
     }
 }
