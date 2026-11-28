@@ -51,6 +51,7 @@ final class WallpaperController: ObservableObject {
     @Published var pauseWhenHot: Bool { didSet { save(); applyPlaybackState() } }
     @Published var librarySort: LibrarySort { didSet { save() } }
     @Published var musicSyncEnabled: Bool { didSet { save(); updateMusicSync() } }
+    @Published var syncDesktopPicture: Bool { didSet { save(); desktopPictureSettingChanged() } }
     @Published var reactsToCursor: Bool { didSet { save(); ShaderInputs.reactsToCursor = reactsToCursor } }
 
     private var windows: [String: WallpaperWindow] = [:]
@@ -61,6 +62,8 @@ final class WallpaperController: ObservableObject {
     private let defaults = UserDefaults.standard
     private var folderWatcher: FolderWatcher?
     private let musicMonitor = MusicMonitor()
+    private let desktopPicture = DesktopPictureSync()
+    private var screens: [String: NSScreen] = [:]
     private var musicRestoreTask: Task<Void, Never>?
 
     private enum Key {
@@ -83,6 +86,7 @@ final class WallpaperController: ObservableObject {
         static let librarySort = "librarySort"
         static let musicSyncEnabled = "musicSyncEnabled"
         static let reactsToCursor = "reactsToCursor"
+        static let syncDesktopPicture = "syncDesktopPicture"
     }
 
     private init() {
@@ -104,6 +108,7 @@ final class WallpaperController: ObservableObject {
             Key.librarySort: LibrarySort.dateAdded.rawValue,
             Key.musicSyncEnabled: false,
             Key.reactsToCursor: true,
+            Key.syncDesktopPicture: true,
         ])
         pauseOnBattery = defaults.bool(forKey: Key.pauseOnBattery)
         pauseWhenCovered = defaults.bool(forKey: Key.pauseWhenCovered)
@@ -121,6 +126,7 @@ final class WallpaperController: ObservableObject {
         librarySort = LibrarySort(rawValue: defaults.string(forKey: Key.librarySort) ?? "") ?? .dateAdded
         musicSyncEnabled = defaults.bool(forKey: Key.musicSyncEnabled)
         reactsToCursor = defaults.bool(forKey: Key.reactsToCursor)
+        syncDesktopPicture = defaults.bool(forKey: Key.syncDesktopPicture)
         ShaderInputs.reactsToCursor = reactsToCursor
 
         if let snapshot = LibraryStore.load() {
@@ -247,6 +253,16 @@ final class WallpaperController: ObservableObject {
         musicMonitor.stop()
         windows.values.forEach { $0.tearDown() }
         windows.removeAll()
+    }
+
+    // MARK: Desktop picture
+
+    private func desktopPictureSettingChanged() {
+        if syncDesktopPicture {
+            applyAll()
+        } else {
+            desktopPicture.restoreAll(screens: screens.map { ($0.key, $0.value) })
+        }
     }
 
     // MARK: Music Sync
@@ -477,6 +493,7 @@ final class WallpaperController: ObservableObject {
     private func rebuildWindows() {
         let current = Display.current()
         displays = current.map(\.0)
+        screens = Dictionary(current.map { ($0.0.id, $0.1) }, uniquingKeysWith: { first, _ in first })
         let liveIDs = Set(displays.map(\.id))
 
         for (id, window) in windows where !liveIDs.contains(id) {
@@ -502,6 +519,10 @@ final class WallpaperController: ObservableObject {
                 window.show(source, options: options)
             } else if window.source != nil {
                 window.clear()
+            }
+            // Music Sync is temporary, so it never touches the desktop picture.
+            if syncDesktopPicture, !musicActive, let screen = screens[display.id] {
+                desktopPicture.update(displayID: display.id, screen: screen, source: assignments[display.id])
             }
         }
         applyPlaybackState()
@@ -580,5 +601,6 @@ final class WallpaperController: ObservableObject {
         defaults.set(librarySort.rawValue, forKey: Key.librarySort)
         defaults.set(musicSyncEnabled, forKey: Key.musicSyncEnabled)
         defaults.set(reactsToCursor, forKey: Key.reactsToCursor)
+        defaults.set(syncDesktopPicture, forKey: Key.syncDesktopPicture)
     }
 }

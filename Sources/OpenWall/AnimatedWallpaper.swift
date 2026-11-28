@@ -69,6 +69,74 @@ enum MetalShaders {
     }
 }
 
+extension MetalShaders {
+    /// Renders one frame of an animated wallpaper offscreen (used for the desktop
+    /// picture / lock screen). Returns nil if Metal is unavailable.
+    static func renderStill(_ wallpaper: AnimatedWallpaper, width: Int, height: Int, time: Float = 40) -> CGImage? {
+        guard width > 0, height > 0,
+              let device, let queue, let pipeline = pipeline(for: wallpaper)
+        else { return nil }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false
+        )
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+
+        guard let buffer = queue.makeCommandBuffer(),
+              let encoder = buffer.makeRenderCommandEncoder(descriptor: pass)
+        else { return nil }
+        let palette = ShaderInputs.palette
+        func color(_ i: Int) -> SIMD4<Float> {
+            let c = palette[min(i, palette.count - 1)]
+            return SIMD4(c.x, c.y, c.z, 1)
+        }
+        var uniforms = Uniforms(
+            time: time,
+            resolution: SIMD2(Float(width), Float(height)),
+            mouse: SIMD2(0.5, 0.5),
+            colors: (color(0), color(1), color(2), color(3), color(4))
+        )
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        buffer.commit()
+        buffer.waitUntilCompleted()
+
+        let bytesPerRow = width * 4
+        var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
+        bytes.withUnsafeMutableBytes { raw in
+            texture.getBytes(
+                raw.baseAddress!,
+                bytesPerRow: bytesPerRow,
+                from: MTLRegionMake2D(0, 0, width, height),
+                mipmapLevel: 0
+            )
+        }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+    }
+}
+
 /// Matches `struct Uniforms` in the Metal source:
 /// time @0, resolution @8, mouse @16, colors @32 (5 × float4), 112 bytes.
 private struct Uniforms {

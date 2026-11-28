@@ -425,6 +425,12 @@ struct SettingsForm: View {
                 Toggle(L10n.t("Only favorites"), isOn: $controller.shuffleOnlyFavorites)
                 Toggle(L10n.t("Include animated wallpapers"), isOn: $controller.shuffleIncludesAnimated)
             }
+            Section(L10n.t("Lock Screen")) {
+                Toggle(L10n.t("Use the current wallpaper as the desktop picture"), isOn: $controller.syncDesktopPicture)
+                Text(L10n.t("macOS shows the desktop picture behind the login window, so the lock screen matches your wallpaper."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section(L10n.t("General")) {
                 Toggle(L10n.t("Launch at login"), isOn: Binding(
                     get: { controller.launchesAtLogin },
