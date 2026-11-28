@@ -4,30 +4,20 @@ import Combine
 import ServiceManagement
 import UniformTypeIdentifiers
 
-/// Owns the wallpaper windows, the video library, the catalog and the user's settings.
+/// Owns the wallpaper windows, the video library and the user's settings.
 @MainActor
 final class WallpaperController: ObservableObject {
     static let shared = WallpaperController()
 
     // MARK: Library and assignments
 
-    /// The user's own (or downloaded) video files.
-    @Published private(set) var library: [URL] = []
+    /// The user's own video files.
+    @Published private(set) var videos: [VideoItem] = []
+    @Published private(set) var watchedFolders: [URL] = []
     @Published private(set) var thumbnails: [URL: NSImage] = [:]
     /// Display UUID → what it shows.
     @Published private(set) var assignments: [String: WallpaperSource] = [:]
     @Published private(set) var displays: [Display] = []
-
-    // MARK: Catalog
-
-    enum CatalogState: Equatable {
-        case idle, loading, loaded, failed(String)
-    }
-
-    @Published private(set) var catalogItems: [CatalogItem] = []
-    @Published private(set) var catalogState: CatalogState = .idle
-    @Published private(set) var downloading: Set<String> = []
-    @Published private(set) var downloadError: String?
 
     // MARK: State
 
@@ -35,6 +25,9 @@ final class WallpaperController: ObservableObject {
     @Published private(set) var pausedForBattery = false
     @Published private(set) var coveredDisplayIDs: Set<CGDirectDisplayID> = []
     @Published private(set) var isAsleep = false
+    @Published private(set) var isScreenLocked = false
+    @Published private(set) var isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @Published private(set) var isHot = false
     @Published var launchAtLoginError: String?
 
     // MARK: Settings
@@ -49,6 +42,10 @@ final class WallpaperController: ObservableObject {
     @Published var shuffleEnabled: Bool { didSet { save(); scheduleShuffle() } }
     @Published var shuffleMinutes: Int { didSet { save(); scheduleShuffle() } }
     @Published var shuffleIncludesAnimated: Bool { didSet { save() } }
+    @Published var shuffleOnlyFavorites: Bool { didSet { save() } }
+    @Published var pauseInLowPowerMode: Bool { didSet { save(); applyPlaybackState() } }
+    @Published var pauseWhenHot: Bool { didSet { save(); applyPlaybackState() } }
+    @Published var librarySort: LibrarySort { didSet { save() } }
 
     private var windows: [String: WallpaperWindow] = [:]
     private var powerMonitor: PowerMonitor?
@@ -56,6 +53,7 @@ final class WallpaperController: ObservableObject {
     private var coverageTimer: Timer?
     private var shuffleTimer: Timer?
     private let defaults = UserDefaults.standard
+    private var folderWatcher: FolderWatcher?
 
     private enum Key {
         static let library = "library"
@@ -71,6 +69,10 @@ final class WallpaperController: ObservableObject {
         static let shuffleEnabled = "shuffleEnabled"
         static let shuffleMinutes = "shuffleMinutes"
         static let shuffleIncludesAnimated = "shuffleIncludesAnimated"
+        static let shuffleOnlyFavorites = "shuffleOnlyFavorites"
+        static let pauseInLowPowerMode = "pauseInLowPowerMode"
+        static let pauseWhenHot = "pauseWhenHot"
+        static let librarySort = "librarySort"
     }
 
     private init() {
@@ -86,6 +88,10 @@ final class WallpaperController: ObservableObject {
             Key.shuffleEnabled: false,
             Key.shuffleMinutes: 30,
             Key.shuffleIncludesAnimated: true,
+            Key.shuffleOnlyFavorites: false,
+            Key.pauseInLowPowerMode: true,
+            Key.pauseWhenHot: true,
+            Key.librarySort: LibrarySort.dateAdded.rawValue,
         ])
         pauseOnBattery = defaults.bool(forKey: Key.pauseOnBattery)
         pauseWhenCovered = defaults.bool(forKey: Key.pauseWhenCovered)
@@ -97,10 +103,21 @@ final class WallpaperController: ObservableObject {
         shuffleEnabled = defaults.bool(forKey: Key.shuffleEnabled)
         shuffleMinutes = defaults.integer(forKey: Key.shuffleMinutes)
         shuffleIncludesAnimated = defaults.bool(forKey: Key.shuffleIncludesAnimated)
+        shuffleOnlyFavorites = defaults.bool(forKey: Key.shuffleOnlyFavorites)
+        pauseInLowPowerMode = defaults.bool(forKey: Key.pauseInLowPowerMode)
+        pauseWhenHot = defaults.bool(forKey: Key.pauseWhenHot)
+        librarySort = LibrarySort(rawValue: defaults.string(forKey: Key.librarySort) ?? "") ?? .dateAdded
 
-        let paths = defaults.stringArray(forKey: Key.library) ?? []
-        library = paths.map { URL(fileURLWithPath: $0) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        if let snapshot = LibraryStore.load() {
+            videos = snapshot.videos.filter(\.exists)
+            watchedFolders = snapshot.watchedFolders
+        } else {
+            // Migrate the v0.1 list of paths.
+            let paths = defaults.stringArray(forKey: Key.library) ?? []
+            videos = paths.map { URL(fileURLWithPath: $0) }
+                .filter { FileManager.default.fileExists(atPath: $0.path) }
+                .map { VideoItem(url: $0, addedAt: Date()) }
+        }
         let saved = defaults.dictionary(forKey: Key.assignments) as? [String: String] ?? [:]
         assignments = saved.compactMapValues(WallpaperSource.init(encoded:))
     }
@@ -150,6 +167,35 @@ final class WallpaperController: ObservableObject {
             })
         }
 
+        let distributed = DistributedNotificationCenter.default()
+        observers.append(distributed.addObserver(
+            forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.setLocked(true) }
+        })
+        observers.append(distributed.addObserver(
+            forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.setLocked(false) }
+        })
+        observers.append(center.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshSystemState() }
+        })
+        observers.append(center.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshSystemState() }
+        })
+        refreshSystemState()
+
+        folderWatcher = FolderWatcher { [weak self] folder in
+            Task { @MainActor in self?.rescan(folder) }
+        }
+        folderWatcher?.watch(watchedFolders)
+        watchedFolders.forEach(rescan)
+
         coverageTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshCoverage() }
         }
@@ -165,7 +211,7 @@ final class WallpaperController: ObservableObject {
         }
 
         scheduleShuffle()
-        library.forEach(loadThumbnail)
+        videos.forEach(prepare)
     }
 
     func stop() {
@@ -173,6 +219,7 @@ final class WallpaperController: ObservableObject {
         shuffleTimer?.invalidate()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        observers.forEach { DistributedNotificationCenter.default().removeObserver($0) }
         observers.removeAll()
         windows.values.forEach { $0.tearDown() }
         windows.removeAll()
@@ -180,32 +227,108 @@ final class WallpaperController: ObservableObject {
 
     // MARK: Library
 
-    func addVideos() {
+    func showImportPanel() {
         let panel = NSOpenPanel()
-        panel.title = "Add videos to OpenWall"
+        panel.title = L10n.t("Import Videos…")
         panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
+        panel.canChooseDirectories = true
+        panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie, .folder]
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK else { return }
-        panel.urls.forEach(addToLibrary)
+        importVideos(panel.urls)
+    }
+
+    func showAddFolderPanel() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.t("Add Folder…")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        addWatchedFolder(folder)
+    }
+
+    /// Adds files (and the videos inside any folders) to the library.
+    /// Returns how many new videos were added.
+    @discardableResult
+    func importVideos(_ urls: [URL], fromFolder folder: URL? = nil) -> Int {
+        let known = Set(videos.map(\.url))
+        let new = VideoFiles.expand(urls).filter { !known.contains($0) }
+        guard !new.isEmpty else { return 0 }
+        let now = Date()
+        let items = new.map { VideoItem(url: $0, addedAt: now, fromFolder: folder) }
+        videos.append(contentsOf: items)
+        items.forEach(prepare)
+        save()
+        return items.count
+    }
+
+    func addWatchedFolder(_ folder: URL) {
+        let folder = folder.standardizedFileURL
+        guard !watchedFolders.contains(folder) else { return }
+        watchedFolders.append(folder)
+        folderWatcher?.watch(watchedFolders)
+        rescan(folder)
         save()
     }
 
-    private func addToLibrary(_ url: URL) {
-        guard !library.contains(url) else { return }
-        library.append(url)
-        loadThumbnail(url)
+    func removeWatchedFolder(_ folder: URL) {
+        watchedFolders.removeAll { $0 == folder }
+        folderWatcher?.watch(watchedFolders)
+        for item in videos where item.fromFolder == folder {
+            remove(item.url)
+        }
+        save()
+    }
+
+    private func rescan(_ folder: URL) {
+        // Drop videos that were deleted from the folder, then pick up new ones.
+        for item in videos where item.fromFolder == folder && !item.exists {
+            remove(item.url)
+        }
+        importVideos([folder], fromFolder: folder)
+    }
+
+    func toggleFavorite(_ url: URL) {
+        guard let index = videos.firstIndex(where: { $0.url == url }) else { return }
+        videos[index].isFavorite.toggle()
+        save()
+    }
+
+    func video(for url: URL) -> VideoItem? {
+        videos.first { $0.url == url }
     }
 
     func remove(_ url: URL) {
-        library.removeAll { $0 == url }
+        videos.removeAll { $0.url == url }
         thumbnails[url] = nil
         for (id, source) in assignments where source == .video(url) {
             assignments[id] = nil
             windows[id]?.clear()
         }
         save()
+    }
+
+    /// Loads the thumbnail and, if missing, the metadata of a video.
+    private func prepare(_ item: VideoItem) {
+        let url = item.url
+        if thumbnails[url] == nil {
+            Task {
+                if let image = await VideoFiles.thumbnail(for: url) {
+                    thumbnails[url] = image
+                }
+            }
+        }
+        if item.metadata == nil {
+            Task {
+                guard let metadata = await VideoFiles.loadMetadata(for: url),
+                      let index = videos.firstIndex(where: { $0.url == url })
+                else { return }
+                videos[index].metadata = metadata
+                save()
+            }
+        }
     }
 
     /// Shows `source` on one display, or on every display when `displayID` is nil.
@@ -236,7 +359,8 @@ final class WallpaperController: ObservableObject {
     }
 
     func shuffleNow() {
-        var pool: [WallpaperSource] = library.map { .video($0) }
+        let candidates = shuffleOnlyFavorites ? videos.filter(\.isFavorite) : videos
+        var pool: [WallpaperSource] = candidates.map { .video($0.url) }
         if shuffleIncludesAnimated || pool.isEmpty {
             pool += AnimatedWallpaper.all.map { .animated($0.id) }
         }
@@ -247,43 +371,6 @@ final class WallpaperController: ObservableObject {
         }
         save()
         applyAll()
-    }
-
-    // MARK: Catalog
-
-    func loadCatalog(force: Bool = false) {
-        if catalogState == .loading { return }
-        if !force, catalogState == .loaded { return }
-        catalogState = .loading
-        Task {
-            do {
-                catalogItems = try await CatalogClient.fetch()
-                catalogState = .loaded
-            } catch {
-                catalogState = .failed(error.localizedDescription)
-            }
-        }
-    }
-
-    func isDownloaded(_ item: CatalogItem) -> Bool {
-        FileManager.default.fileExists(atPath: CatalogClient.localFile(for: item).path)
-    }
-
-    /// Downloads a catalog video if needed, adds it to the library and applies it.
-    func applyCatalogItem(_ item: CatalogItem, to displayID: String?) {
-        guard !downloading.contains(item.id) else { return }
-        downloading.insert(item.id)
-        downloadError = nil
-        Task {
-            defer { downloading.remove(item.id) }
-            do {
-                let file = try await CatalogClient.download(item)
-                addToLibrary(file)
-                apply(.video(file), to: displayID)
-            } catch {
-                downloadError = "Couldn't download “\(item.title)”: \(error.localizedDescription)"
-            }
-        }
     }
 
     // MARK: Launch at login
@@ -309,12 +396,14 @@ final class WallpaperController: ObservableObject {
     // MARK: Status
 
     var statusText: String {
-        if pausedByUser { return "Paused" }
-        if isAsleep { return "Sleeping" }
-        if pausedForBattery && pauseOnBattery { return "Paused on battery" }
-        if assignments.isEmpty { return "No wallpaper set" }
+        if pausedByUser { return L10n.t("Paused") }
+        if isAsleep || isScreenLocked { return L10n.t("Sleeping") }
+        if pausedForBattery && pauseOnBattery { return L10n.t("Paused on battery") }
+        if isLowPowerMode && pauseInLowPowerMode { return L10n.t("Paused: Low Power Mode") }
+        if isHot && pauseWhenHot { return L10n.t("Paused: Mac is hot") }
+        if assignments.isEmpty { return L10n.t("No wallpaper set") }
         let names = Set(assignments.values.map(\.displayName)).sorted()
-        return "Playing " + names.joined(separator: ", ")
+        return L10n.f("Playing %@", names.joined(separator: ", "))
     }
 
     // MARK: Private
@@ -354,7 +443,10 @@ final class WallpaperController: ObservableObject {
 
     private func applyPlaybackState() {
         let options = self.options
-        let globallyPaused = pausedByUser || isAsleep || (pauseOnBattery && pausedForBattery)
+        let globallyPaused = pausedByUser || isAsleep || isScreenLocked
+            || (pauseOnBattery && pausedForBattery)
+            || (pauseInLowPowerMode && isLowPowerMode)
+            || (pauseWhenHot && isHot)
         for display in displays {
             let covered = pauseWhenCovered && coveredDisplayIDs.contains(display.displayID)
             windows[display.id]?.setPaused(globallyPaused || covered, options: options)
@@ -376,6 +468,18 @@ final class WallpaperController: ObservableObject {
         applyPlaybackState()
     }
 
+    private func setLocked(_ locked: Bool) {
+        isScreenLocked = locked
+        applyPlaybackState()
+    }
+
+    private func refreshSystemState() {
+        let info = ProcessInfo.processInfo
+        isLowPowerMode = info.isLowPowerModeEnabled
+        isHot = info.thermalState == .serious || info.thermalState == .critical
+        applyPlaybackState()
+    }
+
     private func setAsleep(_ asleep: Bool) {
         isAsleep = asleep
         applyPlaybackState()
@@ -391,21 +495,8 @@ final class WallpaperController: ObservableObject {
         }
     }
 
-    private func loadThumbnail(_ url: URL) {
-        guard thumbnails[url] == nil else { return }
-        Task {
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 320, height: 180)
-            let time = CMTime(seconds: 1, preferredTimescale: 600)
-            if let result = try? await generator.image(at: time) {
-                thumbnails[url] = NSImage(cgImage: result.image, size: .zero)
-            }
-        }
-    }
-
     private func save() {
-        defaults.set(library.map(\.path), forKey: Key.library)
+        LibraryStore.save(LibraryStore.Snapshot(videos: videos, watchedFolders: watchedFolders))
         defaults.set(assignments.mapValues(\.encoded), forKey: Key.assignments)
         defaults.set(pauseOnBattery, forKey: Key.pauseOnBattery)
         defaults.set(pauseWhenCovered, forKey: Key.pauseWhenCovered)
@@ -417,5 +508,9 @@ final class WallpaperController: ObservableObject {
         defaults.set(shuffleEnabled, forKey: Key.shuffleEnabled)
         defaults.set(shuffleMinutes, forKey: Key.shuffleMinutes)
         defaults.set(shuffleIncludesAnimated, forKey: Key.shuffleIncludesAnimated)
+        defaults.set(shuffleOnlyFavorites, forKey: Key.shuffleOnlyFavorites)
+        defaults.set(pauseInLowPowerMode, forKey: Key.pauseInLowPowerMode)
+        defaults.set(pauseWhenHot, forKey: Key.pauseWhenHot)
+        defaults.set(librarySort.rawValue, forKey: Key.librarySort)
     }
 }

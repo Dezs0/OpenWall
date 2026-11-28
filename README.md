@@ -8,12 +8,14 @@ OpenWall vive en la barra de menús y pone fondos animados en tu escritorio, por
 ## Funciones
 
 - **Galería de fondos animados incluidos**: Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk y Plasma. Se generan en tiempo real con Metal en la GPU, así que no ocupan espacio ni necesitan internet
-- **Explorar**: catálogo de la comunidad con fondos de video para descargar con un clic (ver [Catalog](Catalog/README.md))
-- Previsualizaciones animadas en el menú
+- **Ventana principal** limpia con barra lateral, galería grande y vista previa en vivo al pasar el ratón
+- **Tu biblioteca de videos**: arrastra archivos o carpetas a la ventana, carpetas vigiladas que se importan solas, favoritos, búsqueda y orden por fecha, nombre, duración, resolución o tamaño, con etiquetas de 4K, duración y fps
+- Página de **Pantallas** para elegir un fondo distinto en cada monitor
+- En español o inglés según el idioma del Mac
 - Videos propios (`.mp4`, `.mov`, H.264 y HEVC) como fondo, en bucle sin cortes (`AVPlayerLooper`)
 - Decodificación por hardware y optimizado para Apple Silicon
 - Varias pantallas: un video distinto en cada monitor, o el mismo en todos
-- Se pausa sola con batería, al dormir el Mac o cuando una app cubre toda la pantalla
+- Se pausa sola con batería, en modo de bajo consumo, si el Mac se calienta, con la pantalla bloqueada, al dormir o cuando una app cubre toda la pantalla
 - Modo aleatorio que cambia el fondo cada X minutos
 - Opciones: silenciar, rellenar o ajustar a la pantalla, velocidad de reproducción
 - Inicio automático al encender la sesión
@@ -32,7 +34,7 @@ OpenWall vive en la barra de menús y pone fondos animados en tu escritorio, por
    ```sh
    xattr -dr com.apple.quarantine /Applications/OpenWall.app
    ```
-4. Al abrirla por primera vez ya verás el fondo animado Aurora. Busca el icono en la barra de menús para elegir otro, descargar desde **Explore** o añadir tus videos con **Add Videos…**.
+4. Al abrirla por primera vez verás el fondo animado Aurora y la ventana principal. Arrastra tus videos a la ventana y pasa el ratón por encima de uno para ponerlo de fondo. La app sigue en la barra de menús cuando cierras la ventana.
 
 ## Compilar desde el código
 
@@ -55,14 +57,17 @@ Cada tag `v*` publica automáticamente un DMG en Releases mediante GitHub Action
 | `WallpaperWindow.swift` | Ventana sin bordes al nivel del escritorio con un fondo animado o un `AVPlayerLayer` |
 | `AnimatedWallpaper.swift` | Lista de fondos animados y render con Metal (`MTKView`) |
 | `ShaderSource.swift` | Los shaders Metal de cada fondo animado |
-| `Catalog.swift` | Descarga del catálogo de la comunidad (`Catalog/catalog.json`) |
+| `MainWindow.swift` | Ventana principal: barra lateral, galerías, pantallas y ajustes |
+| `Components.swift` | Tarjetas con vista previa, barra de control y formulario de ajustes |
+| `VideoLibrary.swift` | Biblioteca de videos: importación, carpetas vigiladas, metadatos |
+| `Localization.swift` | Textos en español e inglés |
 | `WallpaperController.swift` | Biblioteca, asignación por pantalla, ajustes y pausas automáticas |
 | `Monitors.swift` | Detección de batería (IOKit) y de apps que cubren la pantalla |
 | `MenuView.swift` | Interfaz de la barra de menús (SwiftUI) |
 
 ## Contribuir
 
-Los issues y pull requests son bienvenidos. Para añadir un fondo animado nuevo, escribe una función `ow_<id>` en `ShaderSource.swift` y añádela a `AnimatedWallpaper.all`. Para añadir un video al catálogo, sigue [Catalog/README.md](Catalog/README.md). Ideas pendientes: traducciones, salvapantallas, fondos de pantalla de bloqueo, sincronización con la música.
+Los issues y pull requests son bienvenidos. Para añadir un fondo animado nuevo, escribe una función `ow_<id>` en `ShaderSource.swift` y añádela a `AnimatedWallpaper.all`. Ideas pendientes: traducciones, salvapantallas, fondos de pantalla de bloqueo, sincronización con la música.
 
 ## Aviso
 
@@ -78,7 +83,7 @@ OpenWall es un proyecto independiente escrito desde cero. No está afiliado a ni
 
 OpenWall is a menu bar app that puts animated wallpapers on your desktop, below the desktop icons, on every display and Space.
 
-**Features:** a built-in gallery of GPU-rendered animated wallpapers (Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk, Plasma), a community catalog of downloadable video wallpapers, seamless looping of your own H.264/HEVC videos, hardware decoding on Apple Silicon, per-display wallpapers, automatic pause on battery, sleep or when an app covers the screen, shuffle mode, mute/fill/speed options, launch at login. No accounts, no servers, no telemetry.
+**Features:** a built-in gallery of GPU-rendered animated wallpapers (Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk, Plasma), a clean main window with live hover previews, a library for your own videos (drag and drop, watched folders, favorites, search, sorting, 4K/duration badges), seamless looping of your own H.264/HEVC videos, hardware decoding on Apple Silicon, per-display wallpapers, automatic pause on battery, Low Power Mode, high temperature, lock, sleep or when an app covers the screen, English and Spanish UI, shuffle mode, mute/fill/speed options, launch at login. No accounts, no servers, no telemetry.
 
 **Requirements:** macOS 14+ on Apple Silicon.
 

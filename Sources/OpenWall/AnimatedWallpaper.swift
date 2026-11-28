@@ -154,13 +154,26 @@ final class ShaderView: MTKView {
     }
 
     func setPlaying(_ playing: Bool) {
-        if playing && isPaused { renderer.resetClock() }
-        isPaused = !playing
+        if playing {
+            if isPaused { renderer.resetClock() }
+            enableSetNeedsDisplay = false
+            isPaused = false
+        } else {
+            isPaused = true
+        }
+    }
+
+    /// Stops the animation and keeps showing a single still frame (used for gallery cards).
+    func showStill() {
+        isPaused = true
+        enableSetNeedsDisplay = true
+        needsDisplay = true
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         updateDrawableSize()
+        if enableSetNeedsDisplay { needsDisplay = true }
     }
 
     override func viewDidMoveToWindow() {
