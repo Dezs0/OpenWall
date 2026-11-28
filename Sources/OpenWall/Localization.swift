@@ -110,5 +110,9 @@ enum L10n {
         "macOS shows the desktop picture behind the login window, so the lock screen matches your wallpaper.":
             "macOS muestra la imagen del escritorio detrás de la ventana de inicio de sesión, así la pantalla de bloqueo combina con tu fondo.",
         "Show the main window at launch": "Mostrar la ventana principal al abrir",
+        "Sync with Apple Music and Spotify": "Sincronizar con Apple Music y Spotify",
+        "While music plays, the wallpaper turns into a gradient made from the album artwork colors. macOS asks once for permission to read the artwork.":
+            "Mientras suena música, el fondo se convierte en un degradado con los colores de la carátula del álbum. macOS pide permiso una vez para leer la carátula.",
+        "Not playing": "No suena nada",
     ]
 }

@@ -288,6 +288,9 @@ struct ControlBar: View {
     }
 
     private var currentName: String {
+        if controller.musicActive, let track = controller.nowPlaying {
+            return "♪ " + [track.title, track.artist].filter { !$0.isEmpty }.joined(separator: " — ")
+        }
         if let targetDisplay {
             return controller.assignments[targetDisplay]?.displayName ?? L10n.t("Nothing set")
         }
@@ -374,7 +377,24 @@ struct SettingsForm: View {
                 Toggle(L10n.t("Pause when the Mac gets hot"), isOn: $controller.pauseWhenHot)
                 Toggle(L10n.t("Pause when an app covers the screen"), isOn: $controller.pauseWhenCovered)
             }
+            Section(L10n.t("Music Sync")) {
+                Toggle(L10n.t("Sync with Apple Music and Spotify"), isOn: $controller.musicSyncEnabled)
+                Text(L10n.t("While music plays, the wallpaper turns into a gradient made from the album artwork colors. macOS asks once for permission to read the artwork."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if controller.musicSyncEnabled {
+                    LabeledContent(L10n.t("Now Playing")) {
+                        if let track = controller.nowPlaying {
+                            Text("\(track.title) — \(track.artist) (\(track.player.displayName))")
+                                .lineLimit(1)
+                        } else {
+                            Text(L10n.t("Not playing")).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             Section(L10n.t("Animation")) {
+                Toggle(L10n.t("React to the cursor"), isOn: $controller.reactsToCursor)
                 Picker(L10n.t("Frame rate"), selection: $controller.framesPerSecond) {
                     Text("24 fps").tag(24)
                     Text("30 fps").tag(30)

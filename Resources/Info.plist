@@ -24,6 +24,8 @@
     <string>public.app-category.utilities</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>OpenWall reads the album artwork of the song playing in Music or Spotify to color your wallpaper.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 OpenWall contributors. MIT License.</string>
 </dict>

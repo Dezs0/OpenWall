@@ -10,6 +10,8 @@ OpenWall vive en la barra de menús y pone fondos animados en tu escritorio, por
 - **Galería de fondos animados incluidos**: Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk y Plasma. Se generan en tiempo real con Metal en la GPU, así que no ocupan espacio ni necesitan internet
 - **Ventana principal** limpia con barra lateral, galería grande y vista previa en vivo al pasar el ratón
 - **Tu biblioteca de videos**: arrastra archivos o carpetas a la ventana, carpetas vigiladas que se importan solas, favoritos, búsqueda y orden por fecha, nombre, duración, resolución o tamaño, con etiquetas de 4K, duración y fps
+- **Sincronización con la música**: mientras suena Apple Music o Spotify, el fondo se convierte en un degradado animado con los colores de la carátula, y vuelve a tu fondo cuando paras la música
+- Los fondos animados **reaccionan al cursor**
 - Página de **Pantallas** para elegir un fondo distinto en cada monitor
 - En español o inglés según el idioma del Mac
 - Videos propios (`.mp4`, `.mov`, H.264 y HEVC) como fondo, en bucle sin cortes (`AVPlayerLooper`)
@@ -60,6 +62,7 @@ Cada tag `v*` publica automáticamente un DMG en Releases mediante GitHub Action
 | `MainWindow.swift` | Ventana principal: barra lateral, galerías, pantallas y ajustes |
 | `Components.swift` | Tarjetas con vista previa, barra de control y formulario de ajustes |
 | `VideoLibrary.swift` | Biblioteca de videos: importación, carpetas vigiladas, metadatos |
+| `MusicSync.swift` | Sigue Apple Music y Spotify y saca la paleta de colores de la carátula (k-means++) |
 | `Localization.swift` | Textos en español e inglés |
 | `WallpaperController.swift` | Biblioteca, asignación por pantalla, ajustes y pausas automáticas |
 | `Monitors.swift` | Detección de batería (IOKit) y de apps que cubren la pantalla |
@@ -83,7 +86,7 @@ OpenWall es un proyecto independiente escrito desde cero. No está afiliado a ni
 
 OpenWall is a menu bar app that puts animated wallpapers on your desktop, below the desktop icons, on every display and Space.
 
-**Features:** a built-in gallery of GPU-rendered animated wallpapers (Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk, Plasma), a clean main window with live hover previews, a library for your own videos (drag and drop, watched folders, favorites, search, sorting, 4K/duration badges), seamless looping of your own H.264/HEVC videos, hardware decoding on Apple Silicon, per-display wallpapers, automatic pause on battery, Low Power Mode, high temperature, lock, sleep or when an app covers the screen, English and Spanish UI, shuffle mode, mute/fill/speed options, launch at login. No accounts, no servers, no telemetry.
+**Features:** a built-in gallery of GPU-rendered animated wallpapers (Aurora, Gradient, Nebula, Waves, Synthwave, Lava, Silk, Plasma), a clean main window with live hover previews, a library for your own videos (drag and drop, watched folders, favorites, search, sorting, 4K/duration badges), seamless looping of your own H.264/HEVC videos, hardware decoding on Apple Silicon, per-display wallpapers, automatic pause on battery, Low Power Mode, high temperature, lock, sleep or when an app covers the screen, Music Sync with Apple Music and Spotify (album-artwork colour gradient), cursor-reactive animations, English and Spanish UI, shuffle mode, mute/fill/speed options, launch at login. No accounts, no servers, no telemetry.
 
 **Requirements:** macOS 14+ on Apple Silicon.
 

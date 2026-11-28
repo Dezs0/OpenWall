@@ -27,7 +27,7 @@ sed -e "s/__VERSION__/${VERSION}/" -e "s/__BUILD__/${BUILD}/" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 
 echo "==> Ad-hoc signing"
-codesign --force --deep --options runtime --sign - "$APP"
+codesign --force --deep --options runtime --entitlements Resources/OpenWall.entitlements --sign - "$APP"
 
 echo "==> Built $APP"
 
