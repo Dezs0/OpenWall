@@ -6,6 +6,10 @@ struct Display: Identifiable, Hashable {
     let id: String          // display UUID string
     let displayID: CGDirectDisplayID
     let name: String
+    let pixelWidth: Int
+    let pixelHeight: Int
+
+    var resolutionLabel: String { "\(pixelWidth) × \(pixelHeight)" }
 
     static func id(for screen: NSScreen) -> (String, CGDirectDisplayID)? {
         let key = NSDeviceDescriptionKey("NSScreenNumber")
@@ -21,7 +25,15 @@ struct Display: Identifiable, Hashable {
     static func current() -> [(Display, NSScreen)] {
         NSScreen.screens.compactMap { screen in
             guard let (id, displayID) = id(for: screen) else { return nil }
-            return (Display(id: id, displayID: displayID, name: screen.localizedName), screen)
+            let scale = screen.backingScaleFactor
+            let display = Display(
+                id: id,
+                displayID: displayID,
+                name: screen.localizedName,
+                pixelWidth: Int(screen.frame.width * scale),
+                pixelHeight: Int(screen.frame.height * scale)
+            )
+            return (display, screen)
         }
     }
 }
