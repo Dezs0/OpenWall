@@ -15,6 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check Metal shaders
+        run: |
+          xcrun -sdk macosx -f metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          scripts/check-shaders.sh
+
       - name: Build app and DMG
         run: scripts/build-app.sh --dmg "${GITHUB_REF_NAME}"
 
