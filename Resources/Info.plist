@@ -10,6 +10,8 @@
     <string>io.github.dezs0.openwall</string>
     <key>CFBundleExecutable</key>
     <string>OpenWall</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
